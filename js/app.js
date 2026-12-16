@@ -2,10 +2,10 @@
 // The league comes from the address (?league=<id>&u=<username>); without one, the start screen shows.
 // Routes: #all, #search, #drafts[@season], #awards, #s<season>, #m-<managerId>[@season], #vs-<id>~<id>.
 
-import { CONFIG } from './config.js?v=202611190417';
-import { loadAll, loadLiveWeek, loadWeekStats, lookupUser, nflState, userLeagues, leagueInfo, clearSavedSeasons, checkOwner, saveOwner } from './data.js?v=202611190417';
-import { buildModel, optimalPoints } from './model.js?v=202611190417';
-import { parse as parseQuery, answer as answerQuery, EXAMPLES, HELP, examplesFor } from './search.js?v=202611190417';
+import { CONFIG } from './config.js?v=202612161640';
+import { loadAll, loadLiveWeek, loadWeekStats, lookupUser, nflState, userLeagues, leagueInfo, clearSavedSeasons, checkOwner, saveOwner } from './data.js?v=202612161640';
+import { buildModel, optimalPoints } from './model.js?v=202612161640';
+import { parse as parseQuery, answer as answerQuery, EXAMPLES, HELP, examplesFor } from './search.js?v=202612161640';
 
 const $app = document.getElementById('app');
 const $tabs = document.getElementById('tabs');
@@ -71,6 +71,17 @@ function sortBody(id) {
   const rows = T.rows.slice().sort((a, b) => (T.desc ? b.v[T.key] - a.v[T.key] : a.v[T.key] - b.v[T.key]) || (b.v.tie || 0) - (a.v.tie || 0));
   return rows.map((r, i) => `<tr class="${T.cut && T.key === T.cutKey && T.desc && i === T.cut ? 'cut' : ''}">${T.cols.map(c => c.cell(r, i)).join('')}</tr>`).join('');
 }
+document.addEventListener('click', e => {
+  // Any click on the switch flips it to the other side.
+  const sw = e.target.closest('.switch');
+  if (!sw) return;
+  const t = sw.querySelector('button[data-atmode]:not(.on)');
+  if (!t) return;
+  const box = t.closest('section');
+  box.querySelectorAll('button[data-atmode]').forEach(b => { const on = b === t; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  box.querySelectorAll('[data-at]').forEach(d => { d.hidden = d.dataset.at !== t.dataset.atmode; });
+  t.parentNode.dataset.mode = t.dataset.atmode;
+});
 document.addEventListener('click', e => {
   const b = e.target.closest('button[data-sort]');
   if (!b) return;
@@ -227,12 +238,29 @@ function viewAll() {
   }
 
   const lb = M.leaderboard;
-  const atRows = lb.map(c => ({ name: nowDot(c.id) + name(c.id), href: mlink(c.id), wl: wl(c.wins, c.losses, c.ties),
-    tag: c.titles ? ` <span class="note gold-t">${'★'.repeat(Math.min(c.titles, 5))}</span>` : '',
-    v: { wins: c.winPct, pf: c.pf, pa: c.pa, maxPf: c.maxPf, ap: c.allPlayPct, seasons: c.bySeason.length, titles: c.titles, tie: c.pf } }));
-  out.push(section(`<div class="head"><h2>All-time standings</h2><span class="note">Regular season · tap a column to sort</span></div>
-    ${sortTable(standingsColumns([{ key: 'seasons', label: 'Yrs', sortable: true, cell: r => cellNum(String(r.v.seasons), '#8A9C9F') }]).concat([{ key: 'titles', label: 'Titles', sortable: true, cell: r => cellNum(String(r.v.titles)) }]), atRows, { key: 'wins' })}
-    <span class="note">${NOW_NOTE}W–L sorts by win %. ★ = titles.</span>`));
+  // Per-season mode divides by seasons played. The season in progress counts as the share of its regular season played.
+  const curS = M.seasons.find(S => S.isCurrent && S.status !== 'complete');
+  const yrsOf = c => c.bySeason.reduce((t, b) => {
+    if (!(curS && b.season === curS.season)) return t + 1;
+    return t + Math.min(1, (curS.st[b.rid] ? curS.st[b.rid].games : 0) / Math.max(1, curS.playoffWeekStart - 1));
+  }, 0);
+  const doneYrs = c => c.bySeason.filter(b => !(curS && b.season === curS.season)).length;
+  const atRow = (c, avg) => {
+    const y = Math.max(yrsOf(c), 1e-9); const dy = doneYrs(c);
+    const rec = avg ? f1(c.wins / y) + '–' + f1(c.losses / y) + (c.ties ? '–' + f1(c.ties / y) : '') : wl(c.wins, c.losses, c.ties);
+    return { name: nowDot(c.id) + name(c.id), href: mlink(c.id), wl: rec,
+      tag: c.titles ? ` <span class="note gold-t">${'★'.repeat(Math.min(c.titles, 5))}</span>` : '',
+      v: { wins: c.winPct, pf: avg ? c.pf / y : c.pf, pa: avg ? c.pa / y : c.pa, maxPf: avg ? c.maxPf / y : c.maxPf, ap: c.allPlayPct,
+        seasons: c.bySeason.length, titles: avg ? (dy ? c.titles / dy : 0) : c.titles, tie: avg ? c.pf / y : c.pf } };
+  };
+  const atCols = avg => standingsColumns([{ key: 'seasons', label: 'Yrs', sortable: true, cell: r => cellNum(String(r.v.seasons), '#8A9C9F') }])
+    .concat([{ key: 'titles', label: avg ? 'Titles/yr' : 'Titles', sortable: true, cell: r => cellNum(avg ? r.v.titles.toFixed(2) : String(r.v.titles)) }]);
+  out.push(section(`<div class="head"><h2>All-time standings</h2><div class="switch" role="group" aria-label="Totals or per-season averages" data-mode="total">
+      <button type="button" class="on" data-atmode="total" aria-pressed="true">Total</button><button type="button" data-atmode="avg" aria-pressed="false">Per season</button></div></div>
+    <div data-at="total">${sortTable(atCols(false), lb.map(c => atRow(c, false)), { key: 'wins' })}
+      <span class="note">${NOW_NOTE}Regular season · tap a column to sort. W–L sorts by win %. ★ = titles.</span></div>
+    <div data-at="avg" hidden>${sortTable(atCols(true), lb.map(c => atRow(c, true)), { key: 'wins' })}
+      <span class="note">${NOW_NOTE}Regular season, averaged per season played${curS ? ` (${curS.season} counts as the part played so far)` : ''}. Win % and all-play are already rates. Titles/yr counts finished seasons only.</span></div>`));
   out.push(section(`<div class="head"><h2>Manager Score</h2><span class="note">Career · 0–100 · 50 is average</span></div>
     <div class="rows">${lb.map((c, i) => {
       const best = i === 0; const worst = i === lb.length - 1 && lb.length > 1;
@@ -417,8 +445,10 @@ const luckCell = x => `<span class="num ${sign(x)}" style="font-size:14px;text-a
 
 // ---------- Season ----------
 const HL = ['#E8B04B', '#C9D3D2', '#F0907A', '#6FB7E0', '#B59CE6'];
+// Before any clicks: champion gold, runner-up silver, last place brown.
+const HL_DEFAULT = ['#E8B04B', '#C9D3D2', '#A9713F'];
 
-function powerChart(S, highlight) {
+function powerChart(S, highlight, pal = HL) {
   const weeks = S.regWeeks.length;
   if (weeks < 2) return '<p class="lead">The chart appears after Week 2.</p>';
   const n = S.rids.length;
@@ -427,7 +457,7 @@ function powerChart(S, highlight) {
   const mid = Math.ceil(n / 2);
   const line = (rid, color, width) => `<polyline fill="none" stroke="${color}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round" points="${S.power[rid].map((r, i) => x(i).toFixed(1) + ',' + y(r).toFixed(1)).join(' ')}"/>`;
   const base = S.rids.filter(r => highlight.indexOf(r) < 0).map(r => line(r, '#3B5258', 1.5)).join('');
-  const top = highlight.slice().reverse().map(r => { const c = HL[highlight.indexOf(r)]; const last = S.power[r][weeks - 1];
+  const top = highlight.slice().reverse().map(r => { const c = pal[highlight.indexOf(r)] || HL[highlight.indexOf(r)]; const last = S.power[r][weeks - 1];
     return line(r, c, 2.6) + `<circle cx="${x(weeks - 1)}" cy="${y(last)}" r="3.5" fill="${c}"/>`; }).join('');
   const midW = Math.ceil(weeks / 2);
   return `<div class="scroll"><svg viewBox="0 0 350 232" width="100%" style="max-width:560px;display:block" role="img" aria-label="Weekly power rankings by points for">
@@ -589,6 +619,7 @@ function viewSeason(S) {
     out.push(section(`<div class="eyebrow"><span class="tag live"><span class="dot"></span>Live</span><span id="updated">Scores refresh every ${CONFIG.liveRefreshSeconds} seconds</span></div>
       <h1>${S.season} season. <span class="soft">${liveWeek ? 'Week ' + liveWeek + ' is underway.' : 'Through Week ' + S.scoredThrough + '.'}</span></h1>`, 'hero'));
     if (liveWeek) out.push(section(`<div class="head"><h2>This week's matchups</h2><span class="note">Current score</span></div><div id="live-games" style="display:flex;flex-direction:column;gap:10px">${liveGames(S, liveWeek, Object.values(S.byWeek[liveWeek] || {}))}</div>`));
+    if (!S.champion && bracketStarted(S)) out.push(bracketSection(S));
     if (S.odds && !S.champion && S.regWeeks.length) {
       const O = S.odds;
       const pctLabel = x => { const p = x * 100; return p >= 99.5 && p < 100 ? '>99%' : p > 0 && p < 0.5 ? '<1%' : Math.round(p) + '%'; };
@@ -617,12 +648,14 @@ function viewSeason(S) {
   out.push(section(`<div class="head"><h2>${S.isCurrent ? 'Standings' : 'Final standings'}</h2><span class="note">Tap a column to sort</span></div>
     ${sortTable(standingsColumns(), stRows, { key: 'wins', cut: S.playoffTeams })}
     <span class="note">Dashed line = playoff cut (top ${S.playoffTeams}), shown when sorted by W–L. Max PF = points from the best possible lineup every week. All-play = win rate if you'd played every team every week.</span>`));
+  if (!(S.isCurrent && !S.champion) && bracketStarted(S)) out.push(bracketSection(S));
 
-  const defaultHL = [S.champion || S.standings[0].rid, S.runnerUp || (S.standings[1] && S.standings[1].rid), S.standings[S.standings.length - 1].rid].filter((v, i, a) => v && a.indexOf(v) === i);
+  const defaultHL = [S.champion || S.standings[0].rid, S.runnerUp || (S.standings[1] && S.standings[1].rid), S.lastPlace || S.standings[S.standings.length - 1].rid].filter((v, i, a) => v && a.indexOf(v) === i);
+  const defPal = defaultHL.length === 3 ? HL_DEFAULT : HL;
   out.push(section(`<div class="head"><h2>Power rankings</h2><span class="note">Rank by total points for, each week</span></div>
-    <div id="power" data-season="${S.season}">${powerChart(S, defaultHL)}</div>
+    <div id="power" data-season="${S.season}">${powerChart(S, defaultHL, defPal)}</div>
     <div class="legend" id="power-legend">${S.standings.map(s => `<button type="button" data-rid="${s.rid}" aria-pressed="${defaultHL.indexOf(s.rid) >= 0}">
-      <i style="background:${defaultHL.indexOf(s.rid) >= 0 ? HL[defaultHL.indexOf(s.rid)] : '#3B5258'}"></i>${nm(s.rid)}</button>`).join('')}</div>
+      <i style="background:${defaultHL.indexOf(s.rid) >= 0 ? defPal[defaultHL.indexOf(s.rid)] : '#3B5258'}"></i>${nm(s.rid)}</button>`).join('')}</div>
     <span class="note">Hover or tap a point to see that week's rank, total PF and score. Tap names to highlight up to five teams.</span>`));
 
   const ranked = S.rids.slice().sort((a, b) => S.scores[b].total - S.scores[a].total);
@@ -714,6 +747,8 @@ function startLive(S, week) {
       const el = document.getElementById('live-games');
       if (!el) return stopLive();
       el.innerHTML = liveGames(S, week, list);
+      const bk = document.getElementById('season-bracket');
+      if (bk) bk.innerHTML = seasonBracket(S);
       const u = document.getElementById('updated');
       if (u) u.textContent = 'Updated ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     } catch (e) { /* keep last scores */ }
@@ -1106,6 +1141,95 @@ function bindCompare() {
 function byeCountFor(S) { let n = 1; while (n < S.playoffTeams) n *= 2; return n - S.playoffTeams; }
 const ROUND_NAMES = (total, r) => (r === total ? 'Final' : r === total - 1 ? 'Semifinals' : r === total - 2 ? 'Quarterfinals' : 'Round ' + r);
 
+// ---------- Season bracket ----------
+// Sleeper's championship bracket for a season, round by round. Shown once the playoffs begin. Slots Sleeper
+// hasn't filled yet read as "winner of …"; the week being played shows live scores.
+function bracketStarted(S) {
+  return (S.winners || []).some(m => typeof m.t1 === 'number' || typeof m.t2 === 'number') && (!S.isCurrent || S.scoredThrough >= S.playoffWeekStart - 1);
+}
+function seasonBracket(S) {
+  const matches = (S.winners || []).filter(m => !m.p || m.p === 1).slice().sort((a, b) => a.r - b.r || a.m - b.m);
+  if (!matches.length) return '<p class="lead">No bracket yet.</p>';
+  const total = matches.reduce((x, m) => Math.max(x, m.r), 0);
+  const seed = r => (S.st[r] ? S.st[r].rank : 99);
+  const claimed = new Set();
+  (S.winners || []).forEach(m => [m.t1_from, m.t2_from].forEach(f => { if (f && f.w != null) claimed.add(f.w); }));
+  const res = {};
+  const roundIndex = {};
+  const vs = (a, b) => (a != null && b != null ? '#' + seed(a) + ' vs #' + seed(b) : null);
+  const winnerOf = k => { const x = res[k]; if (!x) return 'TBD'; if (x.w != null) return null;
+    return 'Winner of ' + (vs(x.a, x.b) || ROUND_NAMES(total, x.r).replace(/s$/, '') + ' ' + roundIndex[k]); };
+  const rows = [];
+  for (let rd = 1; rd <= total; rd++) {
+    const inRound = matches.filter(m => m.r === rd);
+    inRound.forEach((m, i) => { roundIndex[m.m] = i + 1; });
+    const open = [];
+    const games = inRound.map(m => {
+      const g = { m, r: rd, a: null, b: null, la: null, lb: null };
+      [['t1', 'a', 'la'], ['t2', 'b', 'lb']].forEach(([t, k, l]) => {
+        const from = m[t + '_from'];
+        if (typeof m[t] === 'number') g[k] = m[t];
+        else if (from && from.w != null) { const x = res[from.w]; if (x && x.w != null) g[k] = x.w; else g[l] = winnerOf(from.w); }
+        else if (from && from.l != null) { const x = res[from.l]; if (x && x.l != null) g[k] = x.l; else g[l] = 'TBD'; }
+      });
+      if (rd > 1) {
+        if (g.a == null && !g.la && g.b != null) open.push({ g, k: 'a', l: 'la', known: g.b });
+        if (g.b == null && !g.lb && g.a != null) open.push({ g, k: 'b', l: 'lb', known: g.a });
+      }
+      return g;
+    });
+    // A bye team's next opponent: Sleeper leaves it blank until the round before is over.
+    if (open.length) {
+      open.sort((p, q) => seed(p.known) - seed(q.known));
+      const prev = matches.filter(m => m.r === rd - 1 && !m.p && !claimed.has(m.m));
+      const winners = prev.map(m => res[m.m] && res[m.m].w).filter(x => x != null);
+      if (S.playoffSeedType === 1) {
+        if (winners.length === prev.length) { winners.sort((p, q) => seed(q) - seed(p)); open.forEach((o, i) => { if (winners[i] != null) o.g[o.k] = winners[i]; }); }
+        else open.forEach((o, i) => { o.g[o.l] = open.length > 1 && i === open.length - 1 ? 'Highest seed left' : i === 0 ? 'Lowest seed left' : 'Round 1 winner'; });
+      } else {
+        const top = m => Math.min(seed(m.t1), seed(m.t2));
+        prev.sort((p, q) => top(q) - top(p));
+        open.forEach((o, i) => { const pm = prev[i]; if (!pm) return; const x = res[pm.m];
+          if (x && x.w != null) o.g[o.k] = x.w; else o.g[o.l] = 'Winner of ' + (vs(x && x.a, x && x.b) || 'round 1'); });
+      }
+    }
+    games.forEach(g => {
+      const m = g.m; const week = S.playoffWeekStart + rd - 1;
+      const pts = r => (r != null && S.byWeek[week] && S.byWeek[week][r] ? S.byWeek[week][r].points || 0 : null);
+      g.week = week; g.ap = pts(g.a); g.bp = pts(g.b);
+      g.done = m.w != null && week <= S.scoredThrough;
+      g.live = !g.done && S.isCurrent && S.currentWeek === week && g.a != null && g.b != null && (g.ap || 0) + (g.bp || 0) > 0;
+      g.w = g.done ? m.w : null;
+      res[m.m] = { r: rd, a: g.a, b: g.b, w: g.w, l: g.w != null ? (g.w === g.a ? g.b : g.a) : null };
+    });
+    rows.push(games);
+  }
+  const r1 = new Set(); (rows[0] || []).forEach(g => { r1.add(g.a); r1.add(g.b); });
+  const byeTeams = [].concat.apply([], (rows[1] || []).map(g => [g.a, g.b])).filter(r => r != null && !r1.has(r)).sort((a, b) => seed(a) - seed(b));
+  const side = (g, r, label, p, other) => {
+    if (r == null) return `<div class="line2"><span class="trail-t">${label || 'TBD'}</span><span></span></div>`;
+    const lead = g.done ? g.w === r : g.live ? p >= other : null;
+    const cls = lead == null ? '' : lead ? 'lead-t' : 'trail-t';
+    const show = (g.done || g.live) && p != null;
+    return `<div class="line2"><span class="${cls}"><span class="num note">${seed(r)}</span> ${name(S.ownerOf[r])}</span><span class="num ${cls}">${show ? f2(p) : ''}</span></div>`;
+  };
+  const gameBox = g => {
+    const inner = side(g, g.a, g.la, g.ap, g.bp) + side(g, g.b, g.lb, g.bp, g.ap);
+    const key = (g.done || g.live) && g.a != null && g.b != null ? gameKey(S, g.week, g.a) : null;
+    return key ? `<button type="button" class="pgame mbtn" data-matchup="${key}">${inner}</button>` : `<div class="pgame">${inner}</div>`;
+  };
+  const fin = rows[total - 1] && rows[total - 1].find(g => g.m.p === 1);
+  const champ = fin && fin.w != null ? fin.w : null;
+  return `${byeTeams.length ? `<p class="note" style="margin:0 0 10px">Byes: ${byeTeams.map(r => '<span class="num">' + seed(r) + '</span> ' + name(S.ownerOf[r])).join(', ')}</p>` : ''}
+    <div class="bracket">${rows.map((games, i) => { const live = games.some(g => g.live);
+      return `<div class="round"><span class="note rlabel">${ROUND_NAMES(total, i + 1)} · Week ${S.playoffWeekStart + i}${live ? ' · <span class="up">Live</span>' : ''}</span><div class="rgames">${games.map(gameBox).join('')}</div></div>`; }).join('')}</div>
+    ${champ != null ? `<p style="margin:12px 0 0;display:flex;align-items:center;gap:8px">${TROPHY(GOLD, 16)} <b>${name(S.ownerOf[champ])}</b> <span class="note">won the ${S.season} title</span></p>` : ''}`;
+}
+function bracketSection(S) {
+  return section(`<div class="head"><h2>Playoff bracket</h2><span class="note">Numbers are seeds${S.isCurrent && !S.champion ? ' · scores update live' : ''}</span></div>
+    <div id="season-bracket">${seasonBracket(S)}</div><span class="note">Tap a game for lineups.</span>`);
+}
+
 function viewPlayoffs() {
   const done = completed();
   const out = [];
@@ -1170,7 +1294,10 @@ function viewPlayoffs() {
   // Brackets, newest first. The current season shows the seeding as it stands.
   const cur = M.seasons.find(S => S.isCurrent && !S.champion);
   let brackets = '';
-  if (cur && cur.regWeeks.length) {
+  if (cur && bracketStarted(cur)) {
+    brackets += `<details class="calc" open><summary>${cur.season} · playoffs underway</summary><div class="calc-body">${seasonBracket(cur)}
+      <a class="btn" href="${PX}s${cur.season}">Title odds →</a></div></details>`;
+  } else if (cur && cur.regWeeks.length) {
     const byes = byeCountFor(cur);
     brackets += `<details class="calc" open><summary>${cur.season} · if the season ended today</summary><div class="calc-body"><div class="rows">
       ${cur.standings.slice(0, cur.playoffTeams).map((x, i) => `<a class="row" href="${mlink(cur.ownerOf[x.rid])}" style="grid-template-columns:32px minmax(0,1fr) auto;padding:10px 0">

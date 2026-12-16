@@ -175,6 +175,13 @@ a.card:hover { background: var(--panel-2); }
 .steps b { color: var(--fg); font-weight: 500; }
 .card.sel { outline: 1px solid var(--gold); }
 .chips .pill { text-decoration: none; }
+/* Two-way switch: one pill, a highlight slides to the chosen side */
+.switch { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; padding: 3px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--panel); }
+.switch::before { content: ''; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 999px; background: var(--paper); transition: transform .22s ease; }
+.switch[data-mode="avg"]::before { transform: translateX(100%); }
+.switch button { position: relative; z-index: 1; padding: 7px 16px; border: 0; border-radius: 999px; background: transparent; color: var(--fg-2); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; transition: color .22s ease; }
+.switch button.on { color: var(--ink); font-weight: 600; }
+.switch button:focus-visible { outline: 2px solid var(--fg-2); outline-offset: 2px; }
 
 /* Draft grades, matchup previews */
 .grade { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; color: var(--ink); font-weight: 700; font-size: 15px; }
@@ -236,6 +243,10 @@ svg text { font-family: var(--mono); }
 .pgame .note.num { font-size: 11px; margin-right: 4px; }
 .pgame .lead-t { font-weight: 600; color: var(--fg); }
 .pgame .trail-t { color: var(--muted); }
+.bracket { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.bracket .round { display: flex; flex-direction: column; gap: 8px; }
+.bracket .rlabel { text-transform: uppercase; letter-spacing: .05em; font-size: 11px; }
+.bracket .rgames { display: flex; flex-direction: column; justify-content: space-around; gap: 8px; flex: 1; }
 
 
 /* ---------- Desktop: sidebar navigation (phones and small screens keep the layout above) ---------- */
@@ -265,6 +276,7 @@ svg text { font-family: var(--mono); }
 #power { position: relative; }
 #power .ppts circle { fill: transparent; cursor: pointer; }
 .ptip { position: absolute; z-index: 5; pointer-events: none; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 10px; background: var(--paper); color: var(--ink); font-size: 12px; line-height: 1.35; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); white-space: nowrap; }
+.ptip[hidden] { display: none; }
 .ptip b { font-weight: 600; }
 .ptip .up { color: #1E7F55; } .ptip .down { color: #B5452E; }
 
