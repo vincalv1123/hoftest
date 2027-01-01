@@ -575,7 +575,7 @@ export async function loadAll(league, onProgress) {
   let real = null;
   if (league && league.format === 'dynasty') {
     onProgress && onProgress('Loading real player stats…');
-    real = await (await fetch('real.json?v=202701010210')).json();
+    real = await (await fetch('real.json?v=202701011300')).json();
   }
   built = build(seedFromUrl(), league && league.format, real);
   built.startedAt = Date.now();
@@ -664,3 +664,7 @@ export async function loadWeekStats(season, week, live) {
 // The demo has no lost managers to name (see the main site's data.js); these keep the shared page code working.
 export async function checkOwner() { return { found: false }; }
 export function saveOwner() { return false; }
+
+// The demo has no live Sleeper data; the live win-chance module imports these, so they exist but save nothing.
+export async function cacheGet() { return null; }
+export async function cacheSet() {}
